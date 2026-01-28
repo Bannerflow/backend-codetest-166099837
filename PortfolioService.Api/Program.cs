@@ -1,26 +1,49 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Microsoft.OpenApi.Models;
+using Microsoft.Extensions.Options;
+using StockService;
+using CodeTest.Core.Interfaces;
+using CodeTest.Infrastructure.Persistence;
+using CodeTest.Infrastructure.Services;
 
-namespace CodeTest
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ExternalApiSettings>(builder.Configuration.GetSection("ExternalApiSettings"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<ExternalApiSettings>>().Value);
+
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient();
+builder.Services.AddScoped<IPortfolioService, CodeTest.Infrastructure.Services.PortfolioService>();
+builder.Services.AddSingleton<IPortfolioRepository, PortfolioRepository>();
+builder.Services.AddScoped<IStockService, StockService.StockService>(); //its off limits so we dont know what it behaves
+builder.Services.AddScoped<ICurrencyService, CurrencyService>();
+
+builder.Services.AddAuthorization();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c =>
 {
-    public class Program
-    {
-        public static void Main(string[] args)
-        {
-            CreateHostBuilder(args).Build().Run();
-        }
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "CodeTest", Version = "v1" });
+});
 
-        public static IHostBuilder CreateHostBuilder(string[] args) =>
-            Host.CreateDefaultBuilder(args)
-                .ConfigureWebHostDefaults(webBuilder =>
-                {
-                    webBuilder.UseStartup<Startup>();
-                });
-    }
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+    app.UseSwagger();
+    app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "CodeTest v1"));
 }
+
+app.UseHttpsRedirection();
+
+app.UseMiddleware<PortfolioService.Api.Validations.ExceptionHandlingMiddleware>();
+
+app.UseRouting();
+
+app.UseAuthorization();
+
+app.MapPortfolioEndpoints();
+
+app.Run();
